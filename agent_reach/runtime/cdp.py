@@ -24,8 +24,15 @@ _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _TIMEOUT = 5
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The debugging port never redirects; a listener that does is not our browser."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def _json(path: str):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # loopback: never proxy
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)  # loopback: never proxy
     try:
         with opener.open(f"{CDP_URL}{path}", timeout=_TIMEOUT) as resp:
             return json.loads(resp.read())
@@ -83,8 +90,10 @@ def call(method: str, params: Optional[dict] = None, *, page: bool = False,
     ws = target.get("webSocketDebuggerUrl")
     if not ws:
         return None
-    u = urlparse(ws)
-    host, port = u.hostname or "127.0.0.1", u.port or 80
+    # Only ever connect to our own loopback port; take just the path from the
+    # reply so a listener on that port cannot redirect us to another host/port.
+    u, ours = urlparse(ws), urlparse(CDP_URL)
+    host, port = ours.hostname or "127.0.0.1", ours.port or 80
     try:
         with socket.create_connection((host, port), timeout=_TIMEOUT) as sock:
             sock.settimeout(_TIMEOUT)

@@ -83,10 +83,10 @@ def test_rerunning_pip_setup_preserves_partial_environment(monkeypatch, tmp_path
     monkeypatch.setattr(tools, "_run", lambda argv, **kwargs: calls.append((argv, kwargs)) or "")
     tools._install_pip(tool)
     assert marker.read_text() == "keep"
-    assert len(calls) == 1
-    assert calls[0][0][:4] == [str(py), "-m", "pip", "install"]
-    assert calls[0][1]["stage"] == "cloakbrowser:pip_packages"
-    assert "cloakbrowser==0.6.3" in calls[0][0]
+    assert not any("venv" in argv for argv, _ in calls)
+    assert calls[-1][0][:4] == [str(py), "-m", "pip", "install"]
+    assert calls[-1][1]["stage"] == "cloakbrowser:pip_packages"
+    assert "cloakbrowser==0.6.3" in calls[-1][0]
 
 
 def test_opencli_uses_pristine_compatible_release_without_install_hooks(monkeypatch, tmp_path):
@@ -98,3 +98,77 @@ def test_opencli_uses_pristine_compatible_release_without_install_hooks(monkeypa
     assert "--ignore-scripts" in calls[0]
     assert calls[0][-1]=="@jackwener/opencli@1.8.7"
     assert not tools.allowed(tools.TOOLS["opencli"],"1.8.8")
+
+
+@pytest.mark.skipif(tools._WIN, reason="Windows venvs copy the interpreter instead of linking it")
+def test_private_tool_is_rebuilt_when_its_python_was_upgraded_away(monkeypatch, tmp_path):
+    tool = tools.TOOLS["faster-whisper"]
+    monkeypatch.setattr(tools, "tool_dir", lambda name: tmp_path / name)
+    venv = tmp_path / tool.name / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python3.1").symlink_to(tmp_path / "removed" / "python3.1")
+    (venv / "bin" / "python").symlink_to("python3.1")
+    old_package = venv / "lib" / "python3.1" / "site-packages" / "old"
+    old_package.mkdir(parents=True)
+    installs = []
+
+    def run(argv, **kwargs):
+        if "venv" in argv:
+            subprocess.run([*argv, "--without-pip"], check=True)
+        elif "install" in argv:
+            installs.append(argv)
+        return ""
+
+    monkeypatch.setattr(tools, "_run", run)
+    tools._install_pip(tool)
+
+    py = venv / "bin" / "python"
+    assert subprocess.run([str(py), "-c", ""]).returncode == 0
+    assert not old_package.exists()
+    assert installs[0][0] == str(py)
+
+
+def _pip_broken(monkeypatch, tmp_path, code="UPSTREAM_BROKEN"):
+    """A private tool whose Python file exists but cannot load pip; returns (venv, calls)."""
+    monkeypatch.setattr(tools, "tool_dir", lambda name: tmp_path / name)
+    venv = tmp_path / "faster-whisper" / "venv"
+    py = venv / ("Scripts/python.exe" if tools._WIN else "bin/python")
+    py.parent.mkdir(parents=True)
+    py.write_text("python")
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        if argv[-1] == "--version":
+            raise ReachError(code, "No module named pip")
+        return ""
+
+    monkeypatch.setattr(tools, "_run", run)
+    return venv, calls
+
+
+def test_private_tool_is_rebuilt_when_its_python_no_longer_loads_its_packages(monkeypatch, tmp_path):
+    venv, calls = _pip_broken(monkeypatch, tmp_path)
+    tools._install_pip(tools.TOOLS["faster-whisper"])
+    assert calls[1][1:] == ["-m", "venv", "--clear", str(venv)]
+    assert "install" in calls[2]
+
+
+def test_a_slow_check_never_deletes_a_private_tool(monkeypatch, tmp_path):
+    _venv, calls = _pip_broken(monkeypatch, tmp_path, code=TIMEOUT)
+    with pytest.raises(ReachError):
+        tools._install_pip(tools.TOOLS["faster-whisper"])
+    assert not any("venv" in argv for argv in calls)
+
+
+def test_rebuilding_never_empties_the_target_of_a_linked_folder(monkeypatch, tmp_path):
+    venv, _calls = _pip_broken(monkeypatch, tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    venv.rename(elsewhere)
+    try:
+        venv.symlink_to(elsewhere, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlink creation not available")
+    tools._install_pip(tools.TOOLS["faster-whisper"])
+    assert not venv.is_symlink()
+    assert any(elsewhere.iterdir())

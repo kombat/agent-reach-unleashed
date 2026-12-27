@@ -352,8 +352,10 @@ def validate_cdp(value):
 
 
 def cdp_status():
+    from .cdp import NoRedirect
+
     url = cdp_url()
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
     try:
         with opener.open(url + '/json/list', timeout=2) as resp:
             tabs = json.loads(resp.read(1024 * 1024))

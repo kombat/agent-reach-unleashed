@@ -7,6 +7,13 @@ All notable changes to this project will be documented in this file.
 ---
 
 
+## [1.6.0.6] - 2026-12-27 (Agent Reach Unleashed)
+
+- yt-dlp 2026.12.12 (2026.10.21 on Python 3.10, the last release that supports it). The August version had started to fail at solving YouTube's player script, which can hide formats. YouTube still refuses some requests at random with "confirm you're not a bot"; this update does not change that.
+- YouTube links opened from a playlist or a Mix read, subtitle and watch the linked video, not another one from the list. From Agent Reach (Divya Chukkapalli).
+- Security fixes from Agent Reach (Pnant): Bilibili short links are resolved only on the real b23.tv host; the Bilibili helper can no longer search the user's own browsers for cookies by itself; the dedicated browser's debugging connection only goes to Agent Reach's own port, and this fork also refuses redirects there.
+- `update` rebuilds a private tool (Whisper, the Bilibili helper) whose Python was upgraded or removed. It used to patch the old folder and fail.
+
 ## [1.6.0.5] - 2026-10-30 (Agent Reach Unleashed)
 
 - The command is now `agent-reach-unleashed`, used everywhere people and AIs see it: the README, install and help docs, the skill, help text, hints and messages. `agent-reach` still works as an alias for the same program, so existing scripts and sessions keep working. The package name, and so `uv tool uninstall agent-reach`, is unchanged.

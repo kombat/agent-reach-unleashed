@@ -324,14 +324,30 @@ def _download(url: str, dest: Path, timeout: float = 600) -> None:
         raise ReachError(UPSTREAM_BROKEN, _clean(f"download failed: {url}: {exc}")) from None
 
 
+def _venv_works(py: Path) -> bool:
+    """False when the venv's Python is gone, or was upgraded so its packages no longer load."""
+    if not py.is_file():
+        return False
+    try:
+        _run([str(py), "-m", "pip", "--version"], timeout=60)
+    except ReachError as err:
+        if err.code == TIMEOUT:
+            raise
+        return False
+    return True
+
+
 def _install_pip(tool: Tool) -> None:
     venv = tool_dir(tool.name) / "venv"
     venv.parent.mkdir(parents=True, exist_ok=True)
     py = venv / ("Scripts/python.exe" if _WIN else "bin/python")
     # ponytail: keep a partial install so rerunning setup reuses its packages
-    # and pip cache; venv repairs a missing interpreter in place.
-    if not py.is_file():
-        _run([sys.executable, "-m", "venv", str(venv)], stage=f"{tool.name}:venv")
+    # and pip cache. When its Python was upgraded or removed, the packages belong
+    # to the old version: start clean. Never clear through a link to elsewhere.
+    if not _venv_works(py):
+        if venv.is_symlink():
+            venv.unlink()
+        _run([sys.executable, "-m", "venv", "--clear", str(venv)], stage=f"{tool.name}:venv")
     _run([str(py), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", install_spec(tool)],
          timeout=tool.install_seconds, stage=f"{tool.name}:pip_packages")
     if tool.kind == "ffmpeg":

@@ -1,6 +1,6 @@
 [project]
 name = "agent-reach"
-version = "1.6.0.5"
+version = "1.6.0.6"
 description = "Internet access for AI agents: one CLI with JSON output to search and read the web, YouTube, GitHub, V2EX and more."
 readme = "README.md"
 license = {text = "MIT"}
@@ -31,7 +31,8 @@ dependencies = [
     "requests>=2.28",
     "loguru>=0.7",
     "pyyaml>=6.0",
-    "yt-dlp[default]==2026.8.19",
+    "yt-dlp[default]==2026.12.12; python_version >= '3.11'",
+    "yt-dlp[default]==2026.10.21; python_version < '3.11'",  # last release for Python 3.10
 ]
 
 [project.optional-dependencies]
