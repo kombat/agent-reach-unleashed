@@ -139,7 +139,7 @@ def _pip_broken(monkeypatch, tmp_path, code="UPSTREAM_BROKEN"):
 
     def run(argv, **kwargs):
         calls.append(argv)
-        if argv[-1] == "--version":
+        if argv[1] == "-c":
             raise ReachError(code, "No module named pip")
         return ""
 
@@ -172,3 +172,18 @@ def test_rebuilding_never_empties_the_target_of_a_linked_folder(monkeypatch, tmp
     tools._install_pip(tools.TOOLS["faster-whisper"])
     assert not venv.is_symlink()
     assert any(elsewhere.iterdir())
+
+
+def test_bad_pip_settings_never_make_a_working_tool_look_broken(tmp_path):
+    import sys
+
+    venv = tmp_path / "venv"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+    py = venv / ("Scripts/python.exe" if tools._WIN else "bin/python")
+    assert tools._venv_works(py) is False, "no pip at all"
+
+    site = next(venv.glob("Lib/site-packages")) if tools._WIN else next(venv.glob("lib/python*/site-packages"))
+    (site / "pip").mkdir()
+    (site / "pip" / "__init__.py").write_text("")
+    (site / "pip" / "__main__.py").write_text("raise SystemExit(3)  # pip with an invalid setting")
+    assert tools._venv_works(py) is True

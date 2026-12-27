@@ -329,7 +329,8 @@ def _venv_works(py: Path) -> bool:
     if not py.is_file():
         return False
     try:
-        _run([str(py), "-m", "pip", "--version"], timeout=60)
+        # Import only: running pip also fails on bad pip settings, which is not a broken venv.
+        _run([str(py), "-c", "import pip"], timeout=60)
     except ReachError as err:
         if err.code == TIMEOUT:
             raise
