@@ -21,7 +21,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterator, List, Optional, Tuple
+from typing import Callable, Iterable, Iterator, List, Optional, Tuple
 
 from agent_reach import transcribe as tr
 from agent_reach.runtime import state
@@ -32,7 +32,7 @@ MAX_FRAMES = 48
 SHEET_COLUMNS, SHEET_ROWS = 4, 3
 STALE_AFTER_SECONDS = 3600
 FRAME_WIDTH = 480
-VIDEO_FORMAT = "bv*[height<=480]+ba/b[height<=480]/b"
+VIDEO_FORMAT = "bv*[height<=480]+ba/b[height<=480]/b/wv*+ba/wv*"
 AUDIO_FORMAT = "ba/b"
 
 #: (text, where it came from, why there is none)
@@ -72,9 +72,19 @@ def _last_touched(folder: Path) -> float:
     return max(times)
 
 
-def _clear_stale(root: Path) -> None:
+def clear_leftovers() -> None:
+    """Delete old contact sheets, and any video or sound a killed run could not delete itself."""
+    base = state.root()
+    temporary = [folder for pattern in ("transcribe-*", "agent-reach-xyz-*", "agent-reach-subs-*") for folder in base.glob(pattern)]
+    _clear_stale([*watch_root().iterdir(), *temporary])
+    gone = [folder.name for folder in temporary if not folder.exists()]
+    if gone:
+        state.mutate(lambda saved: [saved.get("owned_paths", {}).pop(name, None) for name in gone])
+
+
+def _clear_stale(folders: Iterable[Path]) -> None:
     cutoff = time.time() - STALE_AFTER_SECONDS
-    for folder in root.iterdir():
+    for folder in folders:
         try:
             if folder.is_dir() and not folder.is_symlink() and _last_touched(folder) < cutoff:
                 _remove_tree(folder)
@@ -92,7 +102,7 @@ def _discard_media(folder: Path) -> None:
 def run_folder(url: str) -> Iterator[Path]:
     """A private folder for one run. Media is deleted when the run ends; all of it if the process exits first."""
     root = watch_root()
-    _clear_stale(root)
+    clear_leftovers()
     name = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
     folder = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=root))
     on_exit = functools.partial(_remove_tree, folder)
@@ -121,6 +131,7 @@ def _download(url: str, folder: Path, fmt: str, stem: str, run_ytdlp: Callable[[
             "-f", fmt,
             "--merge-output-format", "mp4",
             "--no-playlist",
+            "--match-filters", "!is_live",
             "--max-filesize", str(MAX_VIDEO_BYTES),
             "--ffmpeg-location", tr._bin("ffmpeg"),
             "-o", str(folder / f"{stem}.%(ext)s"),
@@ -130,7 +141,9 @@ def _download(url: str, folder: Path, fmt: str, stem: str, run_ytdlp: Callable[[
     )
     found = sorted(p for p in folder.glob(f"{stem}.*") if not p.name.endswith((".part", ".ytdl")))
     if not found:
-        raise tr.TranscribeError(f"yt-dlp produced no {stem} (it may exceed the 512 MiB limit)")
+        raise tr.TranscribeError(f"yt-dlp produced no {stem} (it may be a live stream or exceed the 512 MiB limit)")
+    if found[0].stat().st_size > MAX_VIDEO_BYTES:
+        raise tr.TranscribeError("the file is over the 512 MiB limit")
     return found[0]
 
 

@@ -23,6 +23,7 @@ from .result import (
     classify,
     envelope,
 )
+from .stopping import Stopped
 
 DEFAULT_TIMEOUT = 30.0
 BROWSER_SEARCH_INTERVAL = 10.0
@@ -228,7 +229,7 @@ def run_action(
     errors: List[ReachError] = []
     cached_errors: List[ReachError] = []
     try:
-        limited = cooldown(channel.name)
+        limited = None if action.any_site else cooldown(channel.name)
         if limited:
             raise ReachError(RATE_LIMITED, limited["message"],
                              hint=f"Wait {limited['retry_after_seconds']} seconds before retrying this channel.")
@@ -246,7 +247,7 @@ def run_action(
         browser_action = any(b[0] in {"opencli", "boss-agent-cli"} for b in action.backends)
         lock = query_slot(channel.name, clock) if browser_action else nullcontext()
         with lock:
-            limited = cooldown(channel.name)
+            limited = None if action.any_site else cooldown(channel.name)
             if limited:
                 raise ReachError(RATE_LIMITED, limited["message"])
             paced = False
@@ -266,16 +267,20 @@ def run_action(
                     paced = True
                 try:
                     items = _call_with_deadline(getattr(channel, method_name), clean, clock)
+                except Stopped:
+                    raise
                 except BaseException as exc:  # noqa: BLE001
                     err = classify(exc)
                     attempts.append({"backend": label, "result": err.code, "message": err.message})
                     errors.append(err)
-                    _remember(channel, action_name, label, err)
+                    if not action.any_site:
+                        _remember(channel, action_name, label, err)
                     if err.code in FINAL_CODES:
                         break
                     continue
                 attempts.append({"backend": label, "result": "ok"})
-                _remember(channel, action_name, label, None)
+                if not action.any_site:
+                    _remember(channel, action_name, label, None)
                 return envelope(
                     channel=channel.name,
                     action=action_name,

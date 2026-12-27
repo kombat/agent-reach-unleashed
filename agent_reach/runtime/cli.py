@@ -47,6 +47,8 @@ For agents:
   agent-reach-unleashed channels                    list channels, actions, params
   agent-reach-unleashed <channel> <action> [args]   e.g. agent-reach-unleashed bilibili search python
   agent-reach-unleashed read <url>                  read a link with the matching channel
+  agent-reach-unleashed watch <url> [--every N]     a video, from many sites: spoken words + still frames
+  agent-reach-unleashed transcribe <url>            a video or audio link, from many sites: spoken words
   Search/read try declared public web routes first; --backend selects a site tool
   --backend public-web                  public access only; no browser fallback
 
@@ -178,6 +180,22 @@ def _cmd_read(args: Sequence[str]) -> int:
     if target is None:
         return _bad_input(None, "read", "no channel can read this URL")
     return _emit(run_action(target, "read", {"target": ns.url}, timeout=ns.timeout, only_backend=ns.backend))
+
+
+def _cmd_video(action: str, args: Sequence[str]) -> int:
+    """`watch` / `transcribe` <url>: the site's own channel when it has the action, otherwise the web channel."""
+    # Options may come first, and each one written as `--name value` takes the word after it.
+    words = [arg for i, arg in enumerate(args)
+             if not arg.startswith("-") and not (i and args[i - 1].startswith("--") and args[i - 1] != "--" and "=" not in args[i - 1])]
+    if not words:
+        return _bad_input(None, action, f"missing link; usage: agent-reach-unleashed {action} <url>")
+    link = words[0] if "://" in words[0] else f"https://{words[0]}"
+    able = [ch for ch in unified_channels() if find_action(ch, action)]
+    specific = next((ch for ch in able if ch.name != "web" and ch.can_handle(link)), None)
+    channel = specific or next((ch for ch in able if ch.name == "web"), None)
+    if channel is None:
+        return _bad_input(None, action, f"no channel can {action} this link")
+    return _cmd_action(channel, [action, *args])
 
 
 def _cmd_channels(_args: Sequence[str]) -> int:
@@ -552,6 +570,8 @@ def main(argv: Sequence[str]) -> int:
         return _cmd_check(rest)
     if head == "read":
         return _cmd_read(rest)
+    if head in ("watch", "transcribe"):
+        return _cmd_video(head, rest)
     if head == "login":
         return _cmd_login(rest)
     if head == "logout":

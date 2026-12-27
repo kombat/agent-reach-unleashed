@@ -7,6 +7,15 @@ All notable changes to this project will be documented in this file.
 ---
 
 
+## [1.6.0.7] - 2026-12-27 (Agent Reach Unleashed)
+
+- `watch <url>` and `transcribe <url>` work on videos from many more sites, wherever yt-dlp can open the video without a login, not just YouTube and Instagram. YouTube and Instagram links still use their own channels; everything else goes through the new `web watch` and `web transcribe`. Login or paid videos, copy-protected (DRM) video and live streams are refused with a plain reason.
+- Those links are opened logged out, without the user's yt-dlp settings, and the downloader refuses to connect to private network addresses.
+- One site failing or limiting requests does not pause the others, or web search.
+- Stopping a run from another program (SIGTERM, or closing the terminal) now deletes its partial video straight away, as Ctrl-C already did. Only a forced kill still leaves something behind, and the next `watch` or `transcribe` clears it once untouched for an hour; the sound copies made for Whisper used to stay for good.
+- A live stream is skipped instead of being recorded until the time limit, on YouTube too.
+- `watch` also accepts videos that a site offers only in separate, larger formats.
+
 ## [1.6.0.6] - 2026-12-27 (Agent Reach Unleashed)
 
 - yt-dlp 2026.12.12 (2026.10.21 on Python 3.10, the last release that supports it). The August version had started to fail at solving YouTube's player script, which can hide formats. YouTube still refuses some requests at random with "confirm you're not a bot"; this update does not change that.

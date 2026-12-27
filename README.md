@@ -9,7 +9,8 @@ Agent Reach already ships the right tools (yt-dlp, ffmpeg, Whisper support) but 
 |---|---|---|
 | Read one Instagram post or reel | Experimental; profiles and post lists only, behind a login. A reel link falls back to the web page caption | `read` gets the caption, author, date and likes with **no login**; other Instagram pages still go to the web reader |
 | Hear what a reel says | Not available | `instagram transcribe` and `instagram watch` |
-| See what is on screen | Text only | `watch` (YouTube and Instagram) saves still frames as contact-sheet images an AI can open, plus the transcript |
+| See what is on screen | Text only | `watch` saves still frames as contact-sheet images an AI can open, plus the transcript |
+| Videos from other sites | Not available | `watch <url>` and `transcribe <url>` work on many sites that play a video without a login (tried on X, Facebook, LinkedIn, TED, Loom, Dailymotion, SoundCloud, PeerTube and plain video files) |
 | Transcribe without a paid key | Needs a Groq or OpenAI key | `setup` installs a **local Whisper** on Windows, macOS and Linux and uses it when no key is set; audio never leaves the machine |
 | YouTube subtitles | Asks for Chinese first, which YouTube refuses for English videos (one failed language fails the whole request, then the channel pauses for an hour) | English by default; any language with `--lang` |
 | `agent-reach-unleashed update` | Reinstalls the official release, which would wipe these changes | Updates from this fork's releases |
@@ -45,16 +46,21 @@ agent-reach-unleashed instagram transcribe https://www.instagram.com/reel/<id>/ 
 agent-reach-unleashed instagram watch https://www.instagram.com/reel/<id>/      # spoken words + frames every 5 s
 agent-reach-unleashed youtube watch https://www.youtube.com/watch?v=<id>        # subtitles (or Whisper) + frames every 10 s
 agent-reach-unleashed youtube subtitle <url> --lang zh                           # another language
+agent-reach-unleashed watch '<url>'                                              # many sites: spoken words + frames every 10 s
+agent-reach-unleashed transcribe '<url>'                                         # many sites, video or audio: spoken words only
 ```
 
 `watch` returns the transcript in `text`, and in `raw.sheets` the paths of contact sheets (4 x 3 frames each, read left to right, top to bottom). Long videos are spread over at most 48 frames.
 
-**No video is kept.** Each run works in a folder of its own under `~/.agent-reach/watch/`. The video, any partial download and the single frames are deleted as soon as the run ends, even if it fails part way; if the program itself is stopped (a timeout or Ctrl-C), the whole run folder is deleted as it exits. Only the contact sheets stay, so the AI can open them, and the next run deletes anything untouched for an hour, including leftovers from a run that was killed outright. `agent-reach-unleashed uninstall` removes the folder. `transcribe` downloads audio only and deletes it the same way.
+**Many sites, with limits.** `watch <url>` and `transcribe <url>` use the YouTube or Instagram channel for their links and [yt-dlp](https://github.com/yt-dlp/yt-dlp) for the rest. They do not open videos behind a login or payment, copy-protected (DRM) video, live streams, or files over 512 MiB, and some sites block downloads. A paid page may give only its trailer. Transcripts are in the language spoken in the video; your AI can translate them.
+
+**No video is kept.** Each run works in a folder of its own under `~/.agent-reach/watch/`. The video, any partial download and the single frames are deleted as soon as the run ends, even if it fails part way; if the program itself is stopped (a timeout, Ctrl-C, or another program asking it to stop), the whole run folder is deleted as it exits. Only the contact sheets stay, so the AI can open them, and the next run deletes anything untouched for an hour, including leftovers from a run that was killed outright. `agent-reach-unleashed uninstall` removes the folder. `transcribe` downloads audio only and deletes it the same way.
 
 ## Responsible use
 
 - **Logged out for posts and reels.** `instagram read`, `transcribe` and `watch` never send a login or cookies: they ignore any yt-dlp config file and browser cookies, and accept only `instagram.com` links. The original `instagram search`, `profile` and `posts` actions are unchanged and do use a login, which Agent Reach can copy from your Chrome; leave them alone if you want Instagram fully logged out.
-- **Personal research.** Downloading from YouTube or Instagram is outside their terms of service. The video exists only while it is transcribed and sampled for frames, then it is deleted; do not republish videos or full transcripts.
+- **Every other site is opened logged out too.** `watch` and `transcribe` never send a login, cookies or your yt-dlp settings, never work around copy protection, and refuse links that lead to your own computer or network, including through a redirect (if you use a proxy, the proxy makes the connections, so there only the link itself is fully checked, not where it redirects).
+- **Personal research.** Downloading from YouTube, Instagram and many other sites is outside their terms of service. The video exists only while it is transcribed and sampled for frames, then it is deleted; do not republish videos or full transcripts.
 - **Rate limits are respected.** A rate limit stops the request; nothing retries around it.
 
 ## Credit and licence

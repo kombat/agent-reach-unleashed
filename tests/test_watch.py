@@ -276,3 +276,48 @@ def test_whisper_speech_failure_is_reported_not_raised(monkeypatch, tmp_path):
     monkeypatch.setattr(tr, "transcribe", broken)
 
     assert w.whisper_speech(tmp_path / "video.mp4") == (None, None, "transcription failed: ffmpeg failed")
+
+
+def test_sound_left_by_a_killed_run_is_cleared_once_an_hour_old(fake_media):
+    run_ytdlp, _calls = fake_media
+    base = state.root()
+    old, podcast, subs, recent, other = (base / n for n in (
+        "transcribe-old", "agent-reach-xyz-old", "agent-reach-subs-old", "transcribe-new", "models"))
+    for folder in (old, podcast, subs, recent, other):
+        folder.mkdir(parents=True)
+        (folder / "source.m4a").write_bytes(b"sound")
+        state.remember_path(folder, "temporary work")
+    for folder in (old, podcast, subs, other):
+        _age(folder, 2 * 3600)
+
+    _watch(run_ytdlp)
+
+    assert not old.exists() and not podcast.exists() and not subs.exists()
+    assert recent.exists() and other.exists(), "running work and everything else stays"
+    assert {"transcribe-new", "models"} <= set(state.load()["owned_paths"])
+    assert not {"transcribe-old", "agent-reach-xyz-old"} & set(state.load()["owned_paths"])
+
+
+def test_transcribing_also_clears_old_leftovers(monkeypatch):
+    old = state.root() / "transcribe-old"
+    old.mkdir(parents=True)
+    (old / "source.m4a").write_bytes(b"sound")
+    _age(old, 2 * 3600)
+    monkeypatch.setattr(w.tr, "_provider_key", lambda *_: "key")
+    monkeypatch.setattr(w.tr, "_transcribe_in_dir", lambda *_: "words")
+
+    assert w.tr.transcribe("https://example.com/a.mp3", provider="groq") == "words"
+    assert not old.exists()
+
+
+def test_live_streams_are_skipped(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(w.tr, "_bin", lambda name: name)
+    monkeypatch.setattr(w.tr, "_run", lambda argv, **_: seen.append(argv))
+    with pytest.raises(w.tr.TranscribeError, match="live stream"):
+        w._download("https://example.com/v", tmp_path, "b", "video", lambda args, _t: seen.append(args), 5)
+    with pytest.raises(w.tr.TranscribeError, match="live stream"):
+        w.tr.download_audio("https://example.com/v", tmp_path)
+    assert len(seen) == 2
+    for args in seen:
+        assert args[args.index("--match-filters") + 1] == "!is_live"

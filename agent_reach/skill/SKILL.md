@@ -2,8 +2,8 @@
 name: agent-reach-unleashed
 description: >
   Agent Reach Unleashed。只读读取各平台内容：搜索、读帖、看评论、取字幕、查行情和职位。
-  能"看"YouTube 视频和 Instagram reel：说话内容（字幕或本机 Whisper 转录）加画面截图，便于总结视频讲了什么、出现了什么；
-  不登录读取 Instagram 帖子和 reel。用户要看、转录或总结视频/reel 时使用。
+  能"看"YouTube、Instagram 和许多其他网站的视频（不登录）：说话内容（字幕或本机 Whisper 转录）加画面截图，
+  便于总结视频讲了什么、出现了什么。用户要看、转录或总结视频/reel 时使用。
   Use when 用户提到或贴出链接：小红书/xiaohongshu、B站/bilibili、Twitter/X、Reddit、
   YouTube（字幕、转录）、GitHub、V2EX、雪球/股票行情、LinkedIn/Boss直聘 职位、
   Instagram、Facebook、小宇宙播客；或说"帮我搜/看看/读一下这个链接"而自带网页搜索/读取不可用、失败或拿不到正文；
@@ -63,7 +63,9 @@ agent-reach-unleashed read <链接>                   # 按链接自动选渠道
 ## 平台注意
 
 - 小红书 read 只返回文字描述，不要声称看懂了图片或视频。
-- 要"看"YouTube 视频或 Instagram reel，运行 `agent-reach-unleashed <youtube|instagram> watch <链接>`：`text` 是说话内容（字幕或 Whisper 转录），`raw.sheets` 是按 `raw.frame_every_seconds` 截取的画面拼图。描述画面前先打开这些图片，并说明哪些来自画面、哪些来自语音。Instagram 帖子和 reel 不登录读取，不要替用户登录。
+- 要"看"视频，不论哪个网站都运行 `agent-reach-unleashed watch '<链接>'`（只要文字用 `transcribe '<链接>'`）；链接用单引号，双引号会让恶意链接执行命令。YouTube 和 Instagram 链接走各自渠道，其余走 `web`：`text` 是说话内容（字幕或 Whisper 转录），`raw.sheets` 是按 `raw.frame_every_seconds` 截取的画面拼图。描述画面前先打开这些图片，并说明哪些来自画面、哪些来自语音。Instagram 和经 `web` 打开的网站都不登录读取，不要替用户登录。
+- 需要登录或付费的网站、有版权保护（DRM）的视频和直播不支持：说明后停止。付费页面可能只返回预告片，请用 `title` 和 `raw.duration` 核对是不是用户要的视频。
+- Whisper 按原语言写出说话内容；用户要别的语言时由你翻译。YouTube 的 `subtitle` 和 `watch` 默认先取英文字幕，外语视频拿到的可能是 YouTube 机器翻译；要原话用 `youtube transcribe`。只有几个重复或套话式的词（如 "Music"、"Thank you."）通常表示没有真正的说话声。
 - Boss 直聘搜索结果 `salary_encoded=true` 时绝不猜薪资数字；read 职位链接拿详情里的可读薪资。
 - 各平台公开能做什么、Reach 补什么，见 [能力边界](references/capabilities.md)：用户问"能查什么/查得全吗"或要判断结果完整度时读它。
 

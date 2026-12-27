@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Web — search (Exa) and read any page (Jina Reader, Exa fallback).
+"""Web — search (Exa), read any page (Jina Reader, Exa fallback), and transcribe or
+watch a video from any site yt-dlp can open without a login.
 
-This channel is a fallback: agents that already have working built-in web
+Search and read are a fallback: agents that already have working built-in web
 search / fetch should use those first.
 """
 
@@ -11,14 +12,18 @@ import re
 import time
 import urllib.request
 
+from agent_reach.runtime import public_ytdlp
 from agent_reach.runtime.result import (
     BAD_INPUT,
+    NEED_SETUP,
+    NOT_FOUND,
+    PLATFORM_BLOCKED,
     RATE_LIMITED,
     UPSTREAM_BROKEN,
     ReachError,
     make_item,
 )
-from agent_reach.runtime.run import http_request
+from agent_reach.runtime.run import CommandFailed, http_request, run_cmd
 from agent_reach.utils.url import normalize_public_http_url
 
 from .base import Action, Channel, Param
@@ -150,10 +155,99 @@ def _parse_jina(url: str, body: str) -> dict:
     )
 
 
+#: Never load the user's yt-dlp config or cookies, and take one video when a page holds several.
+_VIDEO_ARGS = ("--ignore-config", "--no-cookies", "--no-cookies-from-browser", "--playlist-items", "1",
+               "--downloader", "native")
+_VIDEO_RAW_KEYS = ("id", "extractor", "duration", "view_count", "like_count")
+_LINK_OR_EXTRACTOR_RE = re.compile(r"https?://\S+|(?<=ERROR: )\[[^\]]+\] \S+:", re.IGNORECASE)
+_ONE_SITE = "This concerns only this link's site; other sites still work. Do not retry in a loop."
+_NO_LOGIN = "Only videos that play without a login work here. Do not ask the user to log in or for cookies."
+
+
+def _video_link(target: str) -> str:
+    try:
+        return normalize_public_http_url(target)
+    except ValueError as exc:
+        raise ReachError(BAD_INPUT, str(exc)) from None
+
+
+def _video_error(exc: CommandFailed, url: str) -> ReachError:
+    """Say in plain words why this site gave no video. Links and extractor names are ignored: they may contain any word."""
+    err = _LINK_OR_EXTRACTOR_RE.sub(" ", exc.stderr.replace(url, " ")).lower()
+
+    def has(*signs: str) -> bool:
+        return any(sign in err for sign in signs)
+
+    if public_ytdlp.BLOCKED in err:
+        return ReachError(BAD_INPUT, "the link leads to a private network address, which is not allowed")
+    if public_ytdlp.EXTERNAL in err:
+        return ReachError(BAD_INPUT, "this kind of stream is not supported (often a live stream)")
+    if has("http error 429", "too many requests"):
+        return ReachError(RATE_LIMITED, "this site is limiting requests", hint=_ONE_SITE)
+    if has("not a bot", "captcha", "anti-bot"):
+        return ReachError(PLATFORM_BLOCKED, "this site asked for a human check", hint=_ONE_SITE)
+    if has("drm protect", "drm-protect"):
+        return ReachError(BAD_INPUT, "this video is copy-protected (DRM) and cannot be transcribed or watched",
+                          hint="Tell the user; no other command can open it.")
+    if has("file too large"):
+        return ReachError(BAD_INPUT, "this file is over the 512 MiB limit")
+    if has("--video-password"):
+        return ReachError(BAD_INPUT, "this video is protected by a password", hint="Do not ask the user for the password.")
+    if has("geo restriction", "geo-restrict", "georestrict", "your country", "your location", "your region"):
+        return ReachError(UPSTREAM_BROKEN, "this site would not serve the video here; it may be blocked in this country or removed", hint=_ONE_SITE)
+    if has("no video formats found"):
+        return ReachError(UPSTREAM_BROKEN, "the page was found, but its video could not be opened; the site may have changed",
+                          hint=_ONE_SITE)
+    if has("--cookies", "logged-in", "log in", "login required", "registered users"):
+        return ReachError(UPSTREAM_BROKEN, "this site would not serve the video without a login", hint=_NO_LOGIN)
+    if has("unsupported url", "no video", "no media", "http error 404", "http error 410"):
+        return ReachError(NOT_FOUND, "no video was found at this link",
+                          hint="Check that the link opens the page the video plays on. To read the page's text, use `read`.")
+    if has("not currently live", "will begin", "premieres in"):
+        return ReachError(NOT_FOUND, "this stream is not playing now")
+    return ReachError(UPSTREAM_BROKEN, exc.message, hint=_ONE_SITE)
+
+
+def _video_runner(url: str):
+    """yt-dlp for a link from any site: no login, and only public addresses."""
+    from .youtube import _ytdlp_argv
+
+    def run(args: list, timeout: float) -> str:
+        argv = _ytdlp_argv(*_VIDEO_ARGS, *args)
+        argv[argv.index("yt_dlp")] = public_ytdlp.__name__
+        try:
+            return run_cmd(argv, timeout=timeout, label="yt-dlp")
+        except CommandFailed as exc:
+            raise _video_error(exc, url) from None
+
+    return run
+
+
+def _video_info(url: str, timeout: float) -> dict:
+    out = _video_runner(url)(["--dump-json", "--skip-download", "--no-playlist", "--", url], timeout)
+    lines = out.strip().splitlines()
+    if not lines:
+        raise ReachError(NOT_FOUND, "no video was found at this link")
+    info = json.loads(lines[-1])
+    if info.get("is_live"):
+        raise ReachError(BAD_INPUT, "this is a live stream; try again once it has ended and has a recording")
+    return info
+
+
+def _video_item(url: str, info: dict, text, **raw) -> dict:
+    from .youtube import _iso_date
+
+    return make_item(
+        title=info.get("title"), url=url, author=info.get("uploader") or info.get("channel"),
+        published_at=_iso_date(info.get("upload_date")), text=text,
+        raw={**{k: info.get(k) for k in _VIDEO_RAW_KEYS}, "description": info.get("description"), **raw},
+    )
+
+
 class WebChannel(Channel):
     name = "web"
-    description = "网页搜索与阅读（Agent 自带工具不可用时的保底）"
-    description_en = "Web search and reading (a fallback when the agent's own tools are unavailable)"
+    description = "网页搜索与阅读（Agent 自带工具不可用时的保底）；转录或观看许多其他网站的视频"
+    description_en = "Transcribe or watch videos from many other sites; web search and reading (a fallback when the agent's own tools are unavailable)"
 
     level = "default"
     actions = (
@@ -173,6 +267,25 @@ class WebChannel(Channel):
             (Param("target", "page URL"),),
             (("jina", "_jina_read"), ("exa", "_exa_read")),
             live_test={"target": "https://example.com"},
+        ),
+        Action(
+            "transcribe",
+            "Speech-to-text of a video or audio link from many sites, without a login",
+            (Param("target", "link to the page or file"),),
+            (("whisper", "_whisper_transcribe"),),
+            timeout=1800,
+            any_site=True,
+        ),
+        Action(
+            "watch",
+            "Transcript plus still frames of a video from many sites, without a login",
+            (
+                Param("target", "link to the page or file"),
+                Param("every", "seconds between frames", required=False, type=int, default=10),
+            ),
+            (("yt-dlp", "_ytdlp_watch"),),
+            timeout=1800,
+            any_site=True,
         ),
     )
 
@@ -201,6 +314,39 @@ class WebChannel(Channel):
         return body.decode("utf-8")
 
     # ── unified entry backends ──
+
+    def _whisper_transcribe(self, *, target: str, timeout: float) -> list:
+        from agent_reach import watch as w
+        from agent_reach.transcribe import NO_WHISPER_HINT, NoProviderConfigured, TranscribeError
+
+        url = _video_link(target)
+        started = time.monotonic()
+        info = _video_info(url, timeout)
+        left = timeout - (time.monotonic() - started)
+        try:
+            text = w.transcribe_url(url, run_ytdlp=_video_runner(url), timeout=left)
+        except NoProviderConfigured:
+            raise ReachError(NEED_SETUP, "no Whisper configured", hint=NO_WHISPER_HINT) from None
+        except TranscribeError as exc:
+            raise ReachError(UPSTREAM_BROKEN, str(exc)[:300], hint=_ONE_SITE) from None
+        return [_video_item(url, info, text)]
+
+    def _ytdlp_watch(self, *, target: str, every: int, timeout: float) -> list:
+        from agent_reach import watch as w
+        from agent_reach.transcribe import TranscribeError
+
+        url = _video_link(target)
+        started = time.monotonic()
+        info = _video_info(url, timeout)
+        if info.get("vcodec") == "none":
+            raise ReachError(BAD_INPUT, "this link has sound but no picture",
+                             hint="Use `transcribe` on the same link instead of `watch`.")
+        left = timeout - (time.monotonic() - started)
+        try:
+            watched = w.watch(url, run_ytdlp=_video_runner(url), speech=w.whisper_speech, timeout=left, every=every)
+        except TranscribeError as exc:
+            raise ReachError(UPSTREAM_BROKEN, str(exc)[:300], hint=_ONE_SITE) from None
+        return [_video_item(url, info, watched.text, **w.describe(watched))]
 
     def _exa_search(self, *, query: str, limit: int, timeout: float) -> list:
         text = _exa_call("web_search_exa", {"query": query, "objective": query, "numResults": limit}, timeout)

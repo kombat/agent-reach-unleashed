@@ -277,6 +277,8 @@ def download_audio(url: str, out_dir: Path) -> Path:
             "--audio-quality",
             "0",
             "--no-playlist",
+            "--match-filters",
+            "!is_live",
             "--ffmpeg-location",
             _bin("ffmpeg"),
             "--max-filesize",
@@ -292,7 +294,7 @@ def download_audio(url: str, out_dir: Path) -> Path:
     if not files:
         limit_mib = MAX_SOURCE_BYTES // (1024 * 1024)
         raise TranscribeError(
-            f"yt-dlp produced no output file (source may exceed {limit_mib} MiB limit)"
+            f"yt-dlp produced no output file (source may be a live stream or exceed {limit_mib} MiB limit)"
         )
     audio = files[0]
     _require_size_at_most(audio, MAX_SOURCE_BYTES, "downloaded source")
@@ -494,7 +496,9 @@ def transcribe(
         return _transcribe_in_dir(source, order, cfg, Path(out_dir))
 
     from agent_reach.utils.paths import private_temporary_directory
+    from agent_reach.watch import clear_leftovers
 
+    clear_leftovers()
     with private_temporary_directory(prefix="transcribe-") as tmp:
         return _transcribe_in_dir(source, order, cfg, Path(tmp))
 

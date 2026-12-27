@@ -47,6 +47,8 @@ class Action:
     #: Public URL scopes tried through the existing Web channel before site tools.
     #: Search results/page text are labelled separately from authenticated site data.
     public_web: Tuple[str, ...] = ()
+    #: Links come from unrelated sites, so one site's failure or rate limit must not pause the others.
+    any_site: bool = False
 
 
 class Channel(ABC):

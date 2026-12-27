@@ -62,6 +62,9 @@ class XiaoyuzhouChannel(Channel):
             raise ReachError(NEED_SETUP, "ffmpeg is not installed", hint="Run `agent-reach-unleashed add xiaoyuzhou`.")
         # our private ffmpeg goes first on the script's PATH
         path = os.pathsep.join([os.path.dirname(ffmpeg), os.environ.get("PATH", "")])
+        from agent_reach.watch import clear_leftovers
+
+        clear_leftovers()
         with private_temporary_directory(prefix="agent-reach-xyz-") as tmp:
             out = os.path.join(tmp, "transcript.txt")
             run_cmd(["bash", _SCRIPT, str(target).strip(), out], timeout=timeout,

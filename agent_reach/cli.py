@@ -39,7 +39,11 @@ def main():
     _configure_logging(verbose)
 
     from agent_reach.runtime import cli as unified
+    from agent_reach.runtime.stopping import exit_cleanly_when_stopped
 
+    # Installs and updates keep Python's default: stopping them must not cut off the installer they started.
+    if not argv or argv[0] not in unified._MANAGEMENT:
+        exit_cleanly_when_stopped()
     sys.exit(unified.main(argv))
 
 

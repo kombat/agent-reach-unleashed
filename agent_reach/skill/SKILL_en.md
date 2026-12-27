@@ -2,8 +2,8 @@
 name: agent-reach-unleashed
 description: >
   Agent Reach Unleashed. Read-only access to platform content: search, read posts, comments, subtitles, quotes, jobs.
-  Watches YouTube videos and Instagram reels: what is said (subtitles or local Whisper) plus still frames,
-  to summarise what a video says and shows; reads Instagram reels without a login.
+  Watches videos from YouTube, Instagram and many other sites, without a login: what is said
+  (subtitles or local Whisper) plus still frames, to summarise what a video says and shows.
   Use when asked to watch, transcribe or summarise a video or reel.
   Use when the user mentions or pastes a link from Xiaohongshu, Bilibili, Twitter/X, Reddit,
   YouTube (subtitles, transcripts), GitHub, V2EX, Xueqiu/stock quotes, LinkedIn/Boss Zhipin jobs,
@@ -35,6 +35,8 @@ Before acting, say "using the agent-reach-unleashed skill (channel X)". Once inv
 agent-reach-unleashed channels                      # actions and params per channel
 agent-reach-unleashed <channel> <action> [args]     # e.g. agent-reach-unleashed bilibili search "rust async" --limit 5
 agent-reach-unleashed read <url>                    # picks the channel from the URL
+agent-reach-unleashed watch '<url>'                 # a video, from many sites: spoken words + still frames
+agent-reach-unleashed transcribe '<url>'            # a video or audio link, from many sites: spoken words
 ```
 
 ## Results and errors
@@ -65,7 +67,9 @@ The first time a site is used, if the user's Chrome is connected to the OpenCLI 
 ## Platform notes
 
 - Xiaohongshu read returns text descriptions only; never claim to understand the images or video.
-- To watch a YouTube video or an Instagram reel, run `agent-reach-unleashed <youtube|instagram> watch <url>`: `text` is the spoken words (subtitles, or Whisper), and `raw.sheets` are contact-sheet images of frames taken every `raw.frame_every_seconds`. Open the sheets before describing what is on screen, and say which points came from the frames and which from the speech. Instagram posts and reels are read logged out; never log in for them.
+- To watch a video, run `agent-reach-unleashed watch '<url>'`, whatever the site; keep the link in single quotes, because double quotes let a hostile link run commands. It uses the YouTube or Instagram channel when the link is theirs and `web` otherwise: `text` is the spoken words (subtitles, or Whisper), and `raw.sheets` are contact-sheet images of frames taken every `raw.frame_every_seconds`. Open the sheets before describing what is on screen, and say which points came from the frames and which from the speech. Instagram, and every site read through `web`, is opened logged out; never log in for them.
+- Sites that need a login or payment, copy-protected (DRM) video and live streams do not work: say so and stop. A paid page may return only its trailer, so compare `title` and `raw.duration` with what the user asked for.
+- Whisper writes down the language that is spoken. When the user wants another language, translate the text yourself. YouTube `subtitle` and `watch` ask for English captions first, which for a foreign-language video can be YouTube's own machine translation; use `youtube transcribe` for the original words. A few repeated or stock words ("Music", "Thank you.") usually mean there is no real speech.
 - When a Boss Zhipin search result has `salary_encoded=true`, never guess the salary digits; read the job link for the readable salary in the detail.
 - What each platform offers publicly and what Reach adds is in [Capability scope](references/capabilities.md): read it when the user asks "what can it get / is it complete" or you need to judge completeness.
 

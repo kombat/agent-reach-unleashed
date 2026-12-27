@@ -890,7 +890,8 @@ def test_skill_is_english_unless_the_system_says_chinese(monkeypatch, env_vars, 
     assert language() == expected
 
 
-@pytest.mark.parametrize("lang, video_words", [("en", "Watches YouTube videos"), ("zh", "YouTube 视频和 Instagram reel")])
+@pytest.mark.parametrize("lang, video_words", [
+    ("en", "Watches videos from YouTube, Instagram and many other sites"), ("zh", "YouTube、Instagram 和许多其他网站的视频")])
 def test_skill_description_mentions_watching_videos_and_fits_the_limit(lang, video_words):
     import yaml
 
